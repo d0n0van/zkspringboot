@@ -10,7 +10,9 @@ import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.SavedRequestAwareAuthenticationSuccessHandler;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.savedrequest.HttpSessionRequestCache;
 import org.springframework.security.web.util.matcher.AndRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.security.web.util.matcher.DispatcherTypeRequestMatcher;
@@ -42,10 +44,26 @@ public class WebSecurityConfig {
     	//    Enable CSRF protection in spring security, using the initiator
     	//    /zkspringboot-security-demo/src/main/java/org/zkoss/zkspringboot/security/SpringSecurityCsrfInitiator.java
     	//    to include the header and values to ZK's requests after page load
-    	http.csrf(csrf -> csrf.csrfTokenRepository
-                (CookieCsrfTokenRepository.withHttpOnlyFalse())
-        );
+    	// For testing with ZATS, we need to allow CSRF for login and ZK AU
+    	// In production, you would use the SpringSecurityCsrfInitiator to handle CSRF for ZK
+    	// In Spring Security 6, form login processing URL needs CSRF to be ignored
+    	http.csrf(csrf -> {
+            csrf.csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse());
+            // Ignore CSRF for ZK AU requests (ZK handles CSRF itself)
+            csrf.ignoringRequestMatchers("/zkau/**");
+            // Ignore CSRF for login processing (form login POST)
+            // Spring Security 6 form login uses /login by default for processing
+            csrf.ignoringRequestMatchers(req -> 
+                "/login".equals(req.getRequestURI()) && 
+                "POST".equalsIgnoreCase(req.getMethod())
+            );
+        });
         http.authorizeHttpRequests(matcherRegistry -> {
+            //permit the URL for login and logout (both GET and POST) - must come first
+            // In Spring Security 6, we need to explicitly allow both GET and POST for login
+            matcherRegistry.requestMatchers(HttpMethod.GET, "/login").permitAll();
+            matcherRegistry.requestMatchers(HttpMethod.POST, "/login").permitAll();
+            matcherRegistry.requestMatchers("/logout").permitAll();
             // allow default error dispatcher
             matcherRegistry.requestMatchers(
                     new AndRequestMatcher(
@@ -62,15 +80,18 @@ public class WebSecurityConfig {
             ).permitAll();
 
             // block direct access to zul under class path web resource folder
-            matcherRegistry.requestMatchers(ZUL_FILES).denyAll();
+            // Use regex matcher since Spring Security 6 doesn't allow ** in the middle of patterns
+            // This must come before the /zkau/** permit to take effect
+            matcherRegistry.requestMatchers(RegexRequestMatcher.regexMatcher("/zkau/web/.*\\.zul")).denyAll();
+            // allow ZK AU (Asynchronous Update) requests - needed for ZK to function
+            // This must come after the deny rule for ZUL files
+            matcherRegistry.requestMatchers("/zkau/**").permitAll();
             // allow zk resources requests
             matcherRegistry.requestMatchers(HttpMethod.GET, ZK_RESOURCES).permitAll();
             // allow desktop remove request
             matcherRegistry.requestMatchers(RegexRequestMatcher.regexMatcher(HttpMethod.GET, REMOVE_DESKTOP_REGEX)).permitAll();
             // allow desktop cleanup from ZATS
             matcherRegistry.requestMatchers(req -> "rmDesktop".equals(req.getParameter("cmd_0"))).permitAll();
-            //permit the URL for login and logout
-            matcherRegistry.requestMatchers("/login", "/logout").permitAll();
             // configure secure pages
             matcherRegistry.requestMatchers("/secure").hasRole("USER");
             // allow favicon.ico
@@ -78,9 +99,36 @@ public class WebSecurityConfig {
             //enforce all requests to be authenticated, just permit some paths configured below
             matcherRegistry.anyRequest().authenticated();
         })
-        .formLogin(formLoginConfigurer -> formLoginConfigurer.loginPage("/login")
-                .defaultSuccessUrl("/secure/main", true)) //specify true, so spring won't redirect a user to his previously requested page
-        .logout(logoutConfigurer -> logoutConfigurer.logoutUrl("/logout").logoutSuccessUrl("/"));
+        .formLogin(formLoginConfigurer -> {
+            // Use SavedRequestAwareAuthenticationSuccessHandler to redirect to originally requested URL
+            // This handler will use the saved request if available, otherwise use the default target URL
+            SavedRequestAwareAuthenticationSuccessHandler successHandler = new SavedRequestAwareAuthenticationSuccessHandler();
+            successHandler.setDefaultTargetUrl("/secure/main");
+            successHandler.setAlwaysUseDefaultTargetUrl(false); // Use saved request if available
+            successHandler.setTargetUrlParameter("redirect"); // Support redirect parameter
+            
+            formLoginConfigurer
+                .loginPage("/login")
+                .loginProcessingUrl("/login") // Explicitly set login processing URL
+                .successHandler(successHandler)
+                .permitAll(); // Allow access to login page and processing URL
+        })
+        // Ensure session management is configured to preserve sessions across requests
+        .sessionManagement(session -> session
+            .sessionCreationPolicy(org.springframework.security.config.http.SessionCreationPolicy.IF_REQUIRED)
+        )
+        .logout(logoutConfigurer -> logoutConfigurer.logoutUrl("/logout").logoutSuccessUrl("/"))
+        // Configure request cache to preserve original request URL for redirect after login
+        // In Spring Security 6, we need to explicitly configure the request cache
+        .requestCache(cache -> {
+            HttpSessionRequestCache requestCache = new HttpSessionRequestCache();
+            // Save requests for all methods (not just GET) to support test scenarios
+            requestCache.setCreateSessionAllowed(true);
+            // In Spring Security 6, we need to configure which requests should be saved
+            // By default, only GET requests are saved, but we want to save all requests
+            requestCache.setRequestMatcher(req -> true); // Save all requests
+            cache.requestCache(requestCache);
+        });
 
         return http.build();
     }

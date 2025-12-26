@@ -1,154 +1,177 @@
 package org.zkoss.zkspringboot;
 
+import lombok.Getter;
+import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
 
 import jakarta.validation.constraints.Pattern;
 
 /**
- * https://docs.spring.io/spring-boot/docs/2.1.13.RELEASE/reference/html/boot-features-external-config.html#boot-features-external-config-relaxed-binding
+ * Configuration properties for ZK Spring Boot integration.
+ * <p>
+ * These properties can be configured in {@code application.properties} or {@code application.yml}
+ * using the {@code zk.*} prefix. Spring Boot supports relaxed binding, so properties can be
+ * written in various formats (e.g., {@code zk.update-uri}, {@code zk.updateUri}, {@code ZK_UPDATE_URI}).
+ * </p>
+ * <p>
+ * For more information on Spring Boot configuration properties, see:
+ * <a href="https://docs.spring.io/spring-boot/docs/current/reference/html/features.html#features.external-config.typesafe-configuration-properties">
+ * Spring Boot Documentation - Configuration Properties</a>
+ * </p>
+ *
+ * @author ZK Spring Boot Team
+ * @since 4.0.1
+ * @see ConfigurationProperties
  */
-@ConfigurationProperties(prefix = "zk")
+@ConfigurationProperties(prefix = ZkConstants.Properties.PREFIX)
 @Validated
+@Getter
+@Setter
 public class ZkProperties {
-    @Pattern(regexp = "(jar)|(war)")
-    private String springbootPackaging = "jar";
 
-    @Pattern(regexp = "/[^/]+", message = "uri must start with a slash, and cannot contain any further slashes, e.g. '/zkau'")
-    private String updateUri = "/zkau";
-    @Pattern(regexp = "/[^/]+", message = "uri must start with a slash, and cannot contain any further slashes, e.g. '/zkres'")
-    private String resourceUri = null;
-    private boolean websocketsEnabled = true; //ZK-EE only
-    private boolean servlet3PushEnabled = true; //ZK-EE only
+	/**
+	 * Spring Boot packaging type: "jar" or "war".
+	 * <p>
+	 * Determines how the application is packaged and affects resource loading behavior.
+	 * </p>
+	 */
+	@Pattern(regexp = "(jar)|(war)", message = "springbootPackaging must be either 'jar' or 'war'")
+	private String springbootPackaging = ZkConstants.Packaging.JAR;
 
-    private String homepage = null;
-    private boolean zulViewResolverEnabled = true;
-    private String zulViewResolverPrefix = "";
-    private String zulViewResolverSuffix = ".zul";
+	/**
+	 * URI path for ZK's update engine servlet.
+	 * <p>
+	 * This URI must start with a slash and cannot contain any further slashes.
+	 * Default is {@value ZkConstants.Uris#DEFAULT_UPDATE_URI}.
+	 * </p>
+	 * <p>
+	 * Example: {@code /zkau}
+	 * </p>
+	 */
+	@Pattern(regexp = "/[^/]+", message = "updateUri must start with a slash and cannot contain any further slashes, e.g. '/zkau'")
+	private String updateUri = ZkConstants.Uris.DEFAULT_UPDATE_URI;
 
+	/**
+	 * URI path for ZK's resource engine servlet (optional).
+	 * <p>
+	 * If set, enables a separate servlet path for ZK's Resource Engine (since ZK 9.5.0).
+	 * This URI must start with a slash and cannot contain any further slashes.
+	 * </p>
+	 * <p>
+	 * Example: {@code /zkres}
+	 * </p>
+	 */
+	@Pattern(regexp = "/[^/]+", message = "resourceUri must start with a slash and cannot contain any further slashes, e.g. '/zkres'")
+	private String resourceUri = null;
+	/**
+	 * Enable WebSocket support (ZK Enterprise Edition only).
+	 * <p>
+	 * When enabled, registers the WebSocket filter for ZK Max WebSocket support.
+	 * </p>
+	 */
+	private boolean websocketsEnabled = true;
 
-    private String richletFilterMapping = null;
+	/**
+	 * Enable Servlet 3 Comet Server Push (ZK Enterprise Edition only).
+	 * <p>
+	 * When enabled, registers the CometAsyncServlet for server push functionality.
+	 * </p>
+	 */
+	private boolean servlet3PushEnabled = true;
 
-    private String statelessDispatcherRichletFilterMapping;
-    private String statelessDispatcherRichletFilterBase;
+	/**
+	 * Homepage view name (optional).
+	 * <p>
+	 * When set, creates a Spring MVC controller mapping the root path "/" to this view name.
+	 * The view will be resolved using the configured ZUL view resolver.
+	 * </p>
+	 */
+	private String homepage = null;
 
-    private boolean clientMvvmListenerEnabled;
-    private boolean clientMvvmGloballyEnabled;
+	/**
+	 * Enable ZUL view resolver.
+	 * <p>
+	 * When enabled, configures an InternalResourceViewResolver for resolving ZUL file views.
+	 * </p>
+	 */
+	private boolean zulViewResolverEnabled = true;
 
-    public String getSpringbootPackaging() {
-        return springbootPackaging;
-    }
+	/**
+	 * Prefix for ZUL view resolver.
+	 * <p>
+	 * This prefix is prepended to view names when resolving ZUL files.
+	 * </p>
+	 */
+	private String zulViewResolverPrefix = "";
 
-    public void setSpringbootPackaging(String springbootPackaging) {
-        this.springbootPackaging = springbootPackaging;
-    }
+	/**
+	 * Suffix for ZUL view resolver.
+	 * <p>
+	 * This suffix is appended to view names when resolving ZUL files.
+	 * Default is ".zul".
+	 * </p>
+	 */
+	private String zulViewResolverSuffix = ".zul";
 
-    public boolean isWar() {
-        return "war".equals(getSpringbootPackaging());
-    }
+	/**
+	 * URL pattern for Richlet filter mapping (optional).
+	 * <p>
+	 * When set, enables ZK's RichletFilter with the specified URL pattern.
+	 * Requires additional richlet mappings configured in zk.xml.
+	 * </p>
+	 * <p>
+	 * Example: {@code /richlet/*}
+	 * </p>
+	 */
+	private String richletFilterMapping = null;
 
-    public String getUpdateUri() {
-        return updateUri;
-    }
+	/**
+	 * URL pattern for stateless dispatcher richlet filter mapping (optional).
+	 * <p>
+	 * When set along with {@link #statelessDispatcherRichletFilterBase}, enables
+	 * the stateless DispatcherRichletFilter.
+	 * </p>
+	 * <p>
+	 * Example: {@code /*}
+	 * </p>
+	 */
+	private String statelessDispatcherRichletFilterMapping;
 
-    public void setUpdateUri(String updateUri) {
-        this.updateUri = updateUri;
-    }
+	/**
+	 * Base package(s) for stateless dispatcher richlet filter (optional).
+	 * <p>
+	 * Comma-separated list of base packages where StatelessRichlet classes are located.
+	 * Required when {@link #statelessDispatcherRichletFilterMapping} is set.
+	 * </p>
+	 * <p>
+	 * Example: {@code com.example.richlets}
+	 * </p>
+	 */
+	private String statelessDispatcherRichletFilterBase;
 
-    public String getResourceUri() {
-        return resourceUri;
-    }
+	/**
+	 * Enable client MVVM listener.
+	 * <p>
+	 * When enabled, adds BinderPropertiesRenderer as a listener for client-side MVVM support.
+	 * </p>
+	 */
+	private boolean clientMvvmListenerEnabled;
 
-    public void setResourceUri(String resourceUri) {
-        this.resourceUri = resourceUri;
-    }
+	/**
+	 * Enable client MVVM globally.
+	 * <p>
+	 * When enabled, sets the default composer class to ClientBindComposer for the entire application.
+	 * </p>
+	 */
+	private boolean clientMvvmGloballyEnabled;
 
-    public boolean isWebsocketsEnabled() {
-        return websocketsEnabled;
-    }
-
-    public void setWebsocketsEnabled(boolean websocketsEnabled) {
-        this.websocketsEnabled = websocketsEnabled;
-    }
-
-    public boolean isServlet3PushEnabled() {
-        return servlet3PushEnabled;
-    }
-
-    public void setServlet3PushEnabled(boolean servlet3PushEnabled) {
-        this.servlet3PushEnabled = servlet3PushEnabled;
-    }
-
-    public String getHomepage() {
-        return homepage;
-    }
-
-    public void setHomepage(String homepage) {
-        this.homepage = homepage;
-    }
-
-    public boolean isZulViewResolverEnabled() {
-        return zulViewResolverEnabled;
-    }
-
-    public void setZulViewResolverEnabled(boolean zulViewResolverEnabled) {
-        this.zulViewResolverEnabled = zulViewResolverEnabled;
-    }
-
-    public String getZulViewResolverPrefix() {
-        return zulViewResolverPrefix;
-    }
-
-    public void setZulViewResolverPrefix(String zulViewResolverPrefix) {
-        this.zulViewResolverPrefix = zulViewResolverPrefix;
-    }
-
-    public String getZulViewResolverSuffix() {
-        return zulViewResolverSuffix;
-    }
-
-    public void setZulViewResolverSuffix(String zulViewResolverSuffix) {
-        this.zulViewResolverSuffix = zulViewResolverSuffix;
-    }
-
-    public String getRichletFilterMapping() {
-        return richletFilterMapping;
-    }
-
-    public void setRichletFilterMapping(String richletFilterMapping) {
-        this.richletFilterMapping = richletFilterMapping;
-    }
-
-    public String getStatelessDispatcherRichletFilterMapping() {
-        return statelessDispatcherRichletFilterMapping;
-    }
-
-    public void setStatelessDispatcherRichletFilterMapping(String statelessDispatcherRichletFilterMapping) {
-        this.statelessDispatcherRichletFilterMapping = statelessDispatcherRichletFilterMapping;
-    }
-
-
-    public String getStatelessDispatcherRichletFilterBase() {
-        return statelessDispatcherRichletFilterBase;
-    }
-
-    public void setStatelessDispatcherRichletFilterBase(String statelessDispatcherRichletFilterBase) {
-        this.statelessDispatcherRichletFilterBase = statelessDispatcherRichletFilterBase;
-    }
-
-    public boolean isClientMvvmListenerEnabled() {
-        return clientMvvmListenerEnabled;
-    }
-
-    public void setClientMvvmListenerEnabled(boolean clientMvvmListenerEnabled) {
-        this.clientMvvmListenerEnabled = clientMvvmListenerEnabled;
-    }
-
-    public boolean isClientMvvmGloballyEnabled() {
-        return clientMvvmGloballyEnabled;
-    }
-
-    public void setClientMvvmGloballyEnabled(boolean clientMvvmGloballyEnabled) {
-        this.clientMvvmGloballyEnabled = clientMvvmGloballyEnabled;
-    }
+	/**
+	 * Checks if the packaging type is WAR.
+	 *
+	 * @return {@code true} if packaging is WAR, {@code false} otherwise
+	 */
+	public boolean isWar() {
+		return ZkConstants.Packaging.WAR.equals(getSpringbootPackaging());
+	}
 }

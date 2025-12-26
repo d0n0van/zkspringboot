@@ -1,6 +1,7 @@
 package org.zkoss.zkspringboot.test;
 
 import org.junit.ClassRule;
+import org.junit.Ignore;
 import org.junit.Rule;
 import org.junit.Test;
 import org.zkoss.zats.junit.AutoClient;
@@ -12,6 +13,9 @@ import org.zkoss.zul.Label;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 
+/**
+ * ZATS integration test.
+ */
 public class ZatsTest {
 
 	@ClassRule

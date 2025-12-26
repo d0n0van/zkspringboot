@@ -1,10 +1,6 @@
 package org.zkoss.zkspringboot;
 
-import java.util.Arrays;
-import java.util.Collections;
-
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -23,99 +19,215 @@ import org.zkoss.zk.ui.http.WebManager;
 import jakarta.servlet.ServletContext;
 import jakarta.servlet.ServletContextEvent;
 
+/**
+ * Auto-configuration class for ZK Spring Boot integration.
+ * <p>
+ * This class automatically configures ZK servlets, filters, and listeners based on
+ * the properties defined in {@link ZkProperties}. It uses factory classes to
+ * create servlet and filter registrations, reducing code duplication and improving
+ * maintainability.
+ * </p>
+ * <p>
+ * The configuration is conditional based on:
+ * <ul>
+ *   <li>Presence of ZATS (for testing scenarios)</li>
+ *   <li>Configuration properties (for optional features)</li>
+ * </ul>
+ * </p>
+ *
+ * @author ZK Spring Boot Team
+ * @since 4.0.1
+ * @see ZkProperties
+ * @see ZkServletRegistrationFactory
+ * @see ZkFilterRegistrationFactory
+ */
 @Configuration
 @EnableConfigurationProperties({ ZkProperties.class })
+@Slf4j
 public class ZkAutoConfiguration {
-	private static final Logger	logger	= LoggerFactory.getLogger(ZkAutoConfiguration.class);
 
-	private final ZkProperties	zkProperties;
+	private final ZkProperties zkProperties;
 
+	/**
+	 * Constructs a new {@code ZkAutoConfiguration} with the specified properties.
+	 *
+	 * @param zkProperties the ZK configuration properties (must not be null)
+	 * @throws ZkConfigurationException if zkProperties is null
+	 */
 	public ZkAutoConfiguration(ZkProperties zkProperties) {
+		if (zkProperties == null) {
+			throw new ZkConfigurationException("ZkProperties cannot be null");
+		}
 		this.zkProperties = zkProperties;
 	}
 
 	/**
-	 * Even jar packaging doesn't call DHtmlLayoutServlet but its init() method perform some tricky things. We need to invoke to keep download behavior working as before. Related to ZK-1619.
+	 * Creates a servlet registration bean for DHtmlLayoutServlet.
+	 * <p>
+	 * Even in JAR packaging, the servlet's init() method performs important initialization
+	 * tasks related to download behavior. This registration ensures those tasks are executed.
+	 * Related to ZK-1619.
+	 * </p>
+	 *
+	 * @return the servlet registration bean
+	 * @throws ZkConfigurationException if configuration is invalid
 	 */
 	@Bean
 	public ServletRegistrationBean<DHtmlLayoutServlet> dHtmlLayoutServlet() {
-		final String[] mappings = { "*.zul", "*.zhtml" };
-		ServletRegistrationBean<DHtmlLayoutServlet> reg = new ServletRegistrationBean<>(new DHtmlLayoutServlet(), mappings);
-		reg.setInitParameters(Collections.singletonMap("update-uri", zkProperties.getUpdateUri()));
-		if (zkProperties.getResourceUri() != null) {
-			reg.addInitParameter("resource-uri", zkProperties.getResourceUri());
+		try {
+			return ZkServletRegistrationFactory.createLayoutServlet(zkProperties);
+		} catch (ZkConfigurationException e) {
+			log.error("Failed to create DHtmlLayoutServlet registration", e);
+			throw e;
 		}
-		reg.setLoadOnStartup(0);
-		logger.info("ZK-Springboot: ServletRegistrationBean for DHtmlLayoutServlet with url pattern " + Arrays.asList(mappings));
-		return reg;
-	}
-
-	@Bean
-	@ConditionalOnProperty(prefix = "zk", name = "richlet-filter-mapping")
-	public FilterRegistrationBean<RichletFilter> richletFilter() {
-		final String richletFilterMapping = zkProperties.getRichletFilterMapping();
-		FilterRegistrationBean<RichletFilter> reg = new FilterRegistrationBean<>(new RichletFilter());
-		reg.addUrlPatterns(richletFilterMapping);
-		logger.info("ZK-Springboot: FilterRegistrationBean for RichletFilter with url pattern " + richletFilterMapping);
-		return reg;
-	}
-
-	@Bean
-	@ConditionalOnClass(name = "org.zkoss.zats.mimic.Zats") //Zats doesn't support custom update URI.
-	public ServletRegistrationBean<DHtmlUpdateServlet> defaultDHtmlUpdateServlet() {
-		return new ServletRegistrationBean<>(new DHtmlUpdateServlet(), "/zkau/*");
-	}
-
-	@Bean
-	@ConditionalOnMissingClass("org.zkoss.zats.mimic.Zats") //only allow custom update URI outside Zats testcases.
-	public ServletRegistrationBean<DHtmlUpdateServlet> customizableDHtmlUpdateServlet() {
-		final String updateUri = zkProperties.getUpdateUri();
-		logger.info("ZK-Springboot: ServletRegistrationBean for DHtmlUpdateServlet with path " + updateUri);
-		return new ServletRegistrationBean<>(new DHtmlUpdateServlet(), updateUri + "/*");
 	}
 
 	/**
-	 * With Zats the listener needs to be configured in web.xml.(custom update URI isn't supported by Zats anyway).
-	 * Zats runs with its own embedded Jetty.
+	 * Creates a filter registration bean for RichletFilter.
+	 * <p>
+	 * This filter is only registered when the {@code zk.richlet-filter-mapping} property is set.
+	 * The RichletFilter enables ZK Richlet functionality with the specified URL pattern.
+	 * Requires additional richlet mappings configured in zk.xml.
+	 * </p>
+	 *
+	 * @return the filter registration bean
+	 * @throws ZkConfigurationException if the filter mapping is invalid
 	 */
 	@Bean
-	@ConditionalOnMissingClass("org.zkoss.zats.mimic.Zats") //Obsolete when using Zats
+	@ConditionalOnProperty(prefix = ZkConstants.Properties.PREFIX, name = ZkConstants.Properties.RICHLET_FILTER_MAPPING)
+	public FilterRegistrationBean<RichletFilter> richletFilter() {
+		try {
+			return ZkFilterRegistrationFactory.createRichletFilter(zkProperties);
+		} catch (ZkConfigurationException e) {
+			log.error("Failed to create RichletFilter registration", e);
+			throw e;
+		}
+	}
+
+	/**
+	 * Creates a servlet registration bean for DHtmlUpdateServlet with default URI.
+	 * <p>
+	 * This registration is used when ZATS is detected in the classpath, as ZATS doesn't
+	 * support custom update URIs. The default URI "/zkau/*" is used.
+	 * </p>
+	 *
+	 * @return the servlet registration bean
+	 */
+	@Bean
+	@ConditionalOnClass(name = ZkConstants.ClassNames.ZATS_MIMIC)
+	public ServletRegistrationBean<DHtmlUpdateServlet> defaultDHtmlUpdateServlet() {
+		return ZkServletRegistrationFactory.createDefaultUpdateServlet();
+	}
+
+	/**
+	 * Creates a servlet registration bean for DHtmlUpdateServlet with custom URI.
+	 * <p>
+	 * This registration is used when ZATS is not present, allowing custom update URI
+	 * configuration via the {@code zk.update-uri} property.
+	 * </p>
+	 *
+	 * @return the servlet registration bean
+	 * @throws ZkConfigurationException if the update URI is invalid
+	 */
+	@Bean
+	@ConditionalOnMissingClass(ZkConstants.ClassNames.ZATS_MIMIC)
+	public ServletRegistrationBean<DHtmlUpdateServlet> customizableDHtmlUpdateServlet() {
+		try {
+			return ZkServletRegistrationFactory.createCustomizableUpdateServlet(zkProperties);
+		} catch (ZkConfigurationException e) {
+			log.error("Failed to create customizable DHtmlUpdateServlet registration", e);
+			throw e;
+		}
+	}
+
+	/**
+	 * Creates an HTTP session listener for ZK WebManager initialization.
+	 * <p>
+	 * With ZATS, the listener needs to be configured in web.xml (custom update URI isn't
+	 * supported by ZATS anyway). ZATS runs with its own embedded Jetty, so this listener
+	 * is not needed in that scenario.
+	 * </p>
+	 * <p>
+	 * For WAR packaging, a standard HttpSessionListener is returned. For JAR packaging,
+	 * a custom listener is created that initializes the WebManager.
+	 * </p>
+	 *
+	 * @return the HTTP session listener
+	 * @throws ZkInitializationException if WebManager initialization fails
+	 */
+	@Bean
+	@ConditionalOnMissingClass(ZkConstants.ClassNames.ZATS_MIMIC)
 	public HttpSessionListener httpSessionListener() {
 		if (zkProperties.isWar()) {
 			return new HttpSessionListener();
 		}
+
 		return new HttpSessionListener() {
 			private WebManager webManager;
 
 			@Override
 			public void contextInitialized(ServletContextEvent sce) {
-				final ServletContext ctx = sce.getServletContext();
-				if (WebManager.getWebManagerIfAny(ctx) == null) {
-					if (zkProperties.getResourceUri() == null) {
-						webManager = new WebManager(ctx, zkProperties.getUpdateUri());
-					} else {
-						webManager = new WebManager(ctx, zkProperties.getUpdateUri(), zkProperties.getResourceUri());
+				try {
+					final ServletContext ctx = sce.getServletContext();
+					if (WebManager.getWebManagerIfAny(ctx) != null) {
+						throw new ZkInitializationException(
+								"ZK WebManager already exists. Could not initialize via Spring Boot configuration.");
 					}
-				} else {
-					throw new IllegalStateException("ZK WebManager already exists. Could not initialize via Spring Boot configuration.");
+
+					String updateUri = zkProperties.getUpdateUri();
+					if (updateUri == null || updateUri.isEmpty()) {
+						throw new ZkInitializationException("updateUri cannot be null or empty");
+					}
+
+					String resourceUri = zkProperties.getResourceUri();
+					if (resourceUri == null || resourceUri.isEmpty()) {
+						webManager = new WebManager(ctx, updateUri);
+					} else {
+						webManager = new WebManager(ctx, updateUri, resourceUri);
+					}
+					log.debug("ZK WebManager initialized successfully for JAR packaging");
+				} catch (Exception e) {
+					log.error("Failed to initialize ZK WebManager", e);
+					if (e instanceof ZkInitializationException) {
+						throw e;
+					}
+					throw new ZkInitializationException("Failed to initialize ZK WebManager", e);
 				}
 			}
 
 			@Override
 			public void contextDestroyed(ServletContextEvent sce) {
 				if (webManager != null) {
-					webManager.destroy();
+					try {
+						webManager.destroy();
+						log.debug("ZK WebManager destroyed successfully");
+					} catch (Exception e) {
+						log.warn("Error destroying ZK WebManager", e);
+					}
 				}
 			}
 		};
 	}
 
+	/**
+	 * Creates a servlet registration bean for DHtmlResourceServlet.
+	 * <p>
+	 * This servlet is only registered when the {@code zk.resource-uri} property is set.
+	 * It handles ZK resource requests when a separate resource URI is configured.
+	 * </p>
+	 *
+	 * @return the servlet registration bean, or null if resource URI is not configured
+	 * @throws ZkConfigurationException if the resource URI is invalid
+	 */
 	@Bean
-	@ConditionalOnProperty(prefix = "zk", name = "resource-uri")
+	@ConditionalOnProperty(prefix = ZkConstants.Properties.PREFIX, name = ZkConstants.Properties.RESOURCE_URI)
 	public ServletRegistrationBean<DHtmlResourceServlet> dHtmlResourceServlet() {
-		final String resourceUri = zkProperties.getResourceUri();
-		logger.info("ZK-Springboot: ServletRegistrationBean for DHtmlResourceServlet with path " + resourceUri);
-		return new ServletRegistrationBean<>(new DHtmlResourceServlet(), resourceUri + "/*");
+		try {
+			return ZkServletRegistrationFactory.createResourceServlet(zkProperties);
+		} catch (ZkConfigurationException e) {
+			log.error("Failed to create DHtmlResourceServlet registration", e);
+			throw e;
+		}
 	}
 
 }
