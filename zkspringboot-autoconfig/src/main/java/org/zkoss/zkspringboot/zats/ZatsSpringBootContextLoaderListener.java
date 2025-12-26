@@ -2,7 +2,9 @@ package org.zkoss.zkspringboot.zats;
 
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.web.servlet.support.SpringBootServletInitializer;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.web.context.ContextLoaderListener;
+import org.springframework.web.context.WebApplicationContext;
 
 import jakarta.servlet.ServletContext;
 import jakarta.servlet.ServletContextEvent;
@@ -19,7 +21,9 @@ public class ZatsSpringBootContextLoaderListener extends ContextLoaderListener {
 	@Override
 	public void contextInitialized(ServletContextEvent sce) {
 		final String contextConfigLocation = sce.getServletContext().getInitParameter(CONTEXT_CONFIG_LOCATION);
-		new ZatsSpringBootServletInitializer(contextConfigLocation).onStartup(sce.getServletContext());
+		if (contextConfigLocation != null) {
+			new ZatsSpringBootServletInitializer(contextConfigLocation).onStartup(sce.getServletContext());
+		}
 	}
 
 	public static class ZatsSpringBootServletInitializer extends SpringBootServletInitializer {
@@ -39,7 +43,16 @@ public class ZatsSpringBootContextLoaderListener extends ContextLoaderListener {
 		public void onStartup(ServletContext servletContext) {
 			//only initialize when created from ZatsSpringBootContextLoaderListener.contextInitialized
 			if (contextConfigLocation != null) {
-				createRootApplicationContext(servletContext);
+				// createRootApplicationContext is synchronous and handles context creation, refresh, and registration
+				// Just ensure it completes before returning
+				WebApplicationContext applicationContext = createRootApplicationContext(servletContext);
+				// Verify context was created and is active
+				if (applicationContext instanceof ConfigurableApplicationContext configurableContext) {
+					// Ensure context is active - createRootApplicationContext should have already done this
+					if (!configurableContext.isActive()) {
+						throw new IllegalStateException("Application context was not properly initialized");
+					}
+				}
 			}
 		}
 

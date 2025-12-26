@@ -4,7 +4,7 @@
 	<groupId>org.zkoss.zkspringboot</groupId>
 	<artifactId>zkspringboot-starter</artifactId>
 	<packaging>pom</packaging>
-	<version>3.2.7.1</version>
+	<version>4.0.1.1</version>
 	<name>zkspringboot-starter</name>
 	<description>zkspringboot-starter</description>
 	<url>http://www.zkoss.org</url>
@@ -28,7 +28,7 @@
 	<parent>
 		<groupId>org.springframework.boot</groupId>
 		<artifactId>spring-boot-starter-parent</artifactId>
-		<version>3.2.7</version>
+		<version>4.0.1</version>
 		<relativePath/>
 	</parent>
 
@@ -47,7 +47,7 @@
 
 	<properties>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-		<java.version>17</java.version>
+		<java.version>21</java.version>
 		<zk.version>10.0.0-jakarta</zk.version>
 	</properties>
 
